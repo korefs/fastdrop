@@ -23,6 +23,19 @@ const electronAPI = {
     
   getGoogleCredentials: () =>
     ipcRenderer.invoke('get-google-credentials'),
+  
+  // S3 configs
+  saveS3GenericConfig: (cfg: any) => ipcRenderer.invoke('save-s3-generic-config', cfg),
+  getS3GenericConfig: () => ipcRenderer.invoke('get-s3-generic-config'),
+  saveS3SupabaseConfig: (cfg: any) => ipcRenderer.invoke('save-s3-supabase-config', cfg),
+  getS3SupabaseConfig: () => ipcRenderer.invoke('get-s3-supabase-config'),
+  // Test connection
+  testS3GenericConnection: () => ipcRenderer.invoke('test-s3-generic-connection'),
+  testS3SupabaseConnection: () => ipcRenderer.invoke('test-s3-supabase-connection'),
+  
+  // Provider selecionado
+  setSelectedProvider: (provider: AvailableProviders) => ipcRenderer.invoke('set-selected-provider', provider),
+  getSelectedProvider: () => ipcRenderer.invoke('get-selected-provider'),
     
   setAutoStart: (enabled: boolean) =>
     ipcRenderer.invoke('set-auto-start', enabled),

@@ -1,3 +1,4 @@
+import { DeleteObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, screen, Tray } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import FormData from 'form-data'
@@ -8,6 +9,7 @@ import fetch from 'node-fetch'
 import { homedir } from 'os'
 import { join } from 'path'
 import { Readable } from 'stream'
+import type { AppConfig, AvailableProviders, S3GenericConfig, S3SupabaseConfig } from './interfaces/types'
 
 const isDev = process.env.NODE_ENV === 'development'
 
@@ -24,6 +26,24 @@ const ensureConfigDir = async () => {
   if (!existsSync(configDir)) {
     await mkdir(configDir, { recursive: true })
   }
+}
+
+const readAppConfig = async (): Promise<AppConfig> => {
+  const configPath = getConfigPath()
+  if (!existsSync(configPath)) return {}
+  try {
+    const data = await readFile(configPath, 'utf-8')
+    return JSON.parse(data)
+  } catch {
+    return {}
+  }
+}
+
+const writeAppConfig = async (patch: Partial<AppConfig>) => {
+  await ensureConfigDir()
+  const current = await readAppConfig()
+  const next = { ...current, ...patch }
+  await writeFile(getConfigPath(), JSON.stringify(next, null, 2), 'utf-8')
 }
 
 const setAutoStart = (enabled: boolean) => {
@@ -172,34 +192,7 @@ function createTray(): void {
   icon.setTemplateImage(true)
   tray = new Tray(icon)
   
-  // const contextMenu = Menu.buildFromTemplate([
-  //   {
-  //     label: 'Upload File',
-  //     click: async () => {
-  //       const result = await dialog.showOpenDialog({
-  //         properties: ['openFile'],
-  //         filters: [
-  //           { name: 'All Files', extensions: ['*'] }
-  //         ]
-  //       })
-        
-  //       if (!result.canceled && result.filePaths.length > 0) {
-  //         showWindow()
-  //         mainWindow?.webContents.send('file-selected', result.filePaths[0])
-  //       }
-  //     }
-  //   },
-  //   { type: 'separator' },
-  //   {
-  //     label: 'Quit',
-  //     click: () => {
-  //       app.quit()
-  //     }
-  //   }
-  // ])
-
   tray.setToolTip('FastDrop - Drag files here to upload')
-  // tray.setContextMenu(contextMenu)
   
   tray.on('click', () => {
 
@@ -304,19 +297,21 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('window-all-closed', () => {
-  // Keep the app running on macOS
-})
-
-ipcMain.handle('upload-file', async (event, filePath: string, service: 'googledrive' | '0x0') => {
+ipcMain.handle('upload-file', async (event, filePath: string, service: AvailableProviders) => {
   try {
     const fileBuffer = await readFile(filePath)
     const fileName = filePath.split('/').pop() || 'file'
     
     if (service === '0x0') {
       return await uploadTo0x0(fileBuffer, fileName)
-    } else {
+    } else if (service === 'googledrive') {
       return await uploadToGoogleDrive(fileBuffer, fileName)
+    } else if (service === 's3_supabase') {
+      return await uploadToS3Supabase(fileBuffer, fileName)
+    } else if (service === 's3_generic') {
+      return await uploadToS3Generic(fileBuffer, fileName)
+    } else {
+      throw new Error('Provider não suportado')
     }
   } catch (error) {
     throw new Error(`Upload failed: ${error}`)
@@ -418,6 +413,67 @@ async function uploadToGoogleDrive(fileBuffer: Buffer, fileName: string): Promis
   }
 }
 
+async function uploadToS3Generic(fileBuffer: Buffer, fileName: string): Promise<string> {
+  const cfg = (await readAppConfig()).s3Generic
+  if (!cfg || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.endpoint) {
+    throw new Error('Configuração S3 genérica incompleta. Verifique las configurações.')
+  }
+  const client = new S3Client({
+    region: cfg.region || 'us-east-1',
+    endpoint: cfg.endpoint,
+    forcePathStyle: cfg.forcePathStyle ?? true,
+    credentials: {
+      accessKeyId: cfg.accessKeyId,
+      secretAccessKey: cfg.secretAccessKey,
+    },
+  })
+
+  const key = `${Date.now()}-${fileName}`
+  await client.send(new PutObjectCommand({
+    Bucket: cfg.bucket,
+    Key: key,
+    Body: fileBuffer,
+    ACL: 'public-read',
+  }))
+
+  if (cfg.publicUrlBase) {
+    return `${cfg.publicUrlBase.replace(/\/$/, '')}/${key}`
+  }
+  const ep = cfg.endpoint.replace(/\/$/, '')
+  return `${ep}/${cfg.bucket}/${key}`
+}
+
+async function uploadToS3Supabase(fileBuffer: Buffer, fileName: string): Promise<string> {
+  const cfg = (await readAppConfig()).s3Supabase
+  if (!cfg || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey || !cfg.projectId) {
+    throw new Error('Configuração Supabase S3 incompleta. Verifique as configurações.')
+  }
+
+  const endpoint = `https://${cfg.projectId}.supabase.co/storage/v1/s3`
+  const client = new S3Client({
+    region: cfg.region || 'us-east-1',
+    endpoint,
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: cfg.accessKeyId,
+      secretAccessKey: cfg.secretAccessKey,
+    },
+  })
+
+  const key = `${Date.now()}-${fileName}`
+  await client.send(new PutObjectCommand({
+    Bucket: cfg.bucket,
+    Key: key,
+    Body: fileBuffer,
+    ACL: 'public-read',
+  }))
+
+  if (cfg.publicUrlBase) {
+    return `${cfg.publicUrlBase.replace(/\/$/, '')}/${key}`
+  }
+  return `https://${cfg.projectId}.supabase.co/storage/v1/object/public/${cfg.bucket}/${key}`
+}
+
 ipcMain.handle('hide-window', () => {
   mainWindow?.hide()
 })
@@ -485,6 +541,49 @@ ipcMain.handle('get-google-credentials', async () => {
   } catch {
     return null
   }
+})
+
+// S3 configs and selected provider
+ipcMain.handle('save-s3-generic-config', async (_, cfg: S3GenericConfig) => {
+  try {
+    await writeAppConfig({ s3Generic: cfg })
+    return true
+  } catch (e) {
+    throw new Error(`Falha ao salvar configuração S3 genérica: ${e}`)
+  }
+})
+
+ipcMain.handle('get-s3-generic-config', async () => {
+  const cfg = (await readAppConfig()).s3Generic
+  return cfg ?? null
+})
+
+ipcMain.handle('save-s3-supabase-config', async (_, cfg: S3SupabaseConfig) => {
+  try {
+    await writeAppConfig({ s3Supabase: cfg })
+    return true
+  } catch (e) {
+    throw new Error(`Falha ao salvar configuração Supabase S3: ${e}`)
+  }
+})
+
+ipcMain.handle('get-s3-supabase-config', async () => {
+  const cfg = (await readAppConfig()).s3Supabase
+  return cfg ?? null
+})
+
+ipcMain.handle('set-selected-provider', async (_, provider: AvailableProviders) => {
+  try {
+    await writeAppConfig({ selectedProvider: provider })
+    return true
+  } catch (e) {
+    return false
+  }
+})
+
+ipcMain.handle('get-selected-provider', async () => {
+  const provider = (await readAppConfig()).selectedProvider
+  return provider ?? '0x0'
 })
 
 ipcMain.handle('set-auto-start', async (_, enabled: boolean) => {
@@ -682,3 +781,52 @@ ipcMain.handle('get-upload-history', async () => {
     return []
   }
 })
+
+ipcMain.handle('test-s3-generic-connection', async () => {
+  try {
+    const cfg = (await readAppConfig()).s3Generic
+    if (!cfg) throw new Error('Configuração S3 genérica não encontrada')
+    const client = new S3Client({
+      region: cfg.region || 'us-east-1',
+      endpoint: cfg.endpoint,
+      forcePathStyle: cfg.forcePathStyle ?? true,
+      credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+    })
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: cfg.bucket }))
+      return { ok: true }
+    } catch {
+      const key = `fastdrop-connection-test-${Date.now()}.txt`
+      await client.send(new PutObjectCommand({ Bucket: cfg.bucket, Key: key, Body: 'ok', ACL: 'private' }))
+      await client.send(new DeleteObjectCommand({ Bucket: cfg.bucket, Key: key }))
+      return { ok: true }
+    }
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) }
+  }
+})
+
+ipcMain.handle('test-s3-supabase-connection', async () => {
+  try {
+    const cfg = (await readAppConfig()).s3Supabase
+    if (!cfg) throw new Error('Configuração S3 Supabase não encontrada')
+    const client = new S3Client({
+      region: cfg.region || 'us-east-1',
+      endpoint: `https://${cfg.projectId}.supabase.co/storage/v1/s3`,
+      forcePathStyle: true,
+      credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+    })
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: cfg.bucket }))
+      return { ok: true }
+    } catch {
+      const key = `fastdrop-connection-test-${Date.now()}.txt`
+      await client.send(new PutObjectCommand({ Bucket: cfg.bucket, Key: key, Body: 'ok', ACL: 'private' }))
+      await client.send(new DeleteObjectCommand({ Bucket: cfg.bucket, Key: key }))
+      return { ok: true }
+    }
+  } catch (e: any) {
+    return { ok: false, error: e?.message || String(e) }
+  }
+})
+

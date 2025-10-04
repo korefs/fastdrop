@@ -1,7 +1,15 @@
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
-import { AlertCircle, Check, Cloud, Copy, FileUp, Plus, Settings, Upload, X } from 'lucide-react'
+import { AlertCircle, Check, Cloud, Copy, FileUp, Plus, ServerCog, Settings, Upload, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AvailableProviders } from './interfaces/types'
 
@@ -16,6 +24,14 @@ declare global {
       onFilesSelected: (callback: (files: string[]) => void) => void
       saveGoogleCredentials: (clientId: string, clientSecret: string) => Promise<void>
       getGoogleCredentials: () => Promise<{clientId: string, clientSecret: string} | null>
+      saveS3GenericConfig: (cfg: any) => Promise<boolean>
+      getS3GenericConfig: () => Promise<any>
+      saveS3SupabaseConfig: (cfg: any) => Promise<boolean>
+      getS3SupabaseConfig: () => Promise<any>
+      testS3GenericConnection: () => Promise<{ ok: boolean, error?: string }>
+      testS3SupabaseConnection: () => Promise<{ ok: boolean, error?: string }>
+      setSelectedProvider: (provider: AvailableProviders) => Promise<boolean>
+      getSelectedProvider: () => Promise<AvailableProviders>
       setAutoStart: (enabled: boolean) => Promise<boolean>
       getAutoStart: () => Promise<boolean>
       checkForUpdates: () => Promise<any>
@@ -53,6 +69,24 @@ function App() {
   const [googleCredentials, setGoogleCredentials] = useState<{clientId: string, clientSecret: string} | null>(null)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
+
+  // S3 Genérico
+  const [s3Endpoint, setS3Endpoint] = useState('')
+  const [s3Region, setS3Region] = useState('us-east-1')
+  const [s3AccessKeyId, setS3AccessKeyId] = useState('')
+  const [s3SecretAccessKey, setS3SecretAccessKey] = useState('')
+  const [s3Bucket, setS3Bucket] = useState('')
+  const [s3PublicUrlBase, setS3PublicUrlBase] = useState('')
+  const [s3ForcePathStyle, setS3ForcePathStyle] = useState(true)
+
+  // Supabase
+  const [sbProjectId, setSbProjectId] = useState('')
+  const [sbRegion, setSbRegion] = useState('us-east-1')
+  const [sbAccessKeyId, setSbAccessKeyId] = useState('')
+  const [sbSecretAccessKey, setSbSecretAccessKey] = useState('')
+  const [sbBucket, setSbBucket] = useState('')
+  const [sbPublicUrlBase, setSbPublicUrlBase] = useState('')
+
   const [autoStart, setAutoStartState] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   const [updateDownloaded, setUpdateDownloaded] = useState(false)
@@ -85,12 +119,39 @@ function App() {
         filePaths.forEach(addFile)
       })
 
+      window.electronAPI.getSelectedProvider().then((p) => {
+        if (p) setSelectedService(p)
+      })
+
       // Load existing Google credentials
       window.electronAPI.getGoogleCredentials().then((credentials) => {
         if (credentials) {
           setGoogleCredentials(credentials)
           setClientId(credentials.clientId)
           setClientSecret(credentials.clientSecret)
+        }
+      })
+
+      // Load S3 configs
+      window.electronAPI.getS3GenericConfig().then((cfg) => {
+        if (cfg) {
+          setS3Endpoint(cfg.endpoint || '')
+          setS3Region(cfg.region || 'us-east-1')
+          setS3AccessKeyId(cfg.accessKeyId || '')
+          setS3SecretAccessKey(cfg.secretAccessKey || '')
+          setS3Bucket(cfg.bucket || '')
+          setS3PublicUrlBase(cfg.publicUrlBase || '')
+          setS3ForcePathStyle(Boolean(cfg.forcePathStyle ?? true))
+        }
+      })
+      window.electronAPI.getS3SupabaseConfig().then((cfg) => {
+        if (cfg) {
+          setSbProjectId(cfg.projectId || '')
+          setSbRegion(cfg.region || 'us-east-1')
+          setSbAccessKeyId(cfg.accessKeyId || '')
+          setSbSecretAccessKey(cfg.secretAccessKey || '')
+          setSbBucket(cfg.bucket || '')
+          setSbPublicUrlBase(cfg.publicUrlBase || '')
         }
       })
 
@@ -137,6 +198,11 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+    // Persistir provider selecionado
+    window.electronAPI?.setSelectedProvider(selectedService)
+  }, [selectedService])
+
   const addFile = (filePath: string) => {
     const fileName = filePath.split('/').pop() || filePath
     const newFile: FileUpload = {
@@ -145,14 +211,14 @@ function App() {
       state: 'idle',
       progress: 0,
     }
-    
+
     setFiles(prev => {
       // Check if file already exists to prevent duplicates
       const existingFile = prev.find(f => f.path === filePath)
       if (existingFile) {
         return prev
       }
-      const updatedFiles = [...prev, newFile]
+      const updatedFiles = [newFile, ...prev]
       saveFilesToHistory(updatedFiles)
       return updatedFiles
     })
@@ -314,6 +380,44 @@ function App() {
     }
   }
 
+  const saveS3Generic = async () => {
+    await window.electronAPI?.saveS3GenericConfig({
+      endpoint: s3Endpoint,
+      region: s3Region,
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+      bucket: s3Bucket,
+      publicUrlBase: s3PublicUrlBase,
+      forcePathStyle: s3ForcePathStyle,
+    })
+  }
+  const saveS3Supabase = async () => {
+    await window.electronAPI?.saveS3SupabaseConfig({
+      projectId: sbProjectId,
+      region: sbRegion,
+      accessKeyId: sbAccessKeyId,
+      secretAccessKey: sbSecretAccessKey,
+      bucket: sbBucket,
+      publicUrlBase: sbPublicUrlBase,
+    })
+  }
+
+  const providerLabel = (p: AvailableProviders) => {
+    switch (p) {
+      case '0x0': return '0x0.st'
+      case 'googledrive': return 'Google Drive'
+      case 's3_generic': return 'S3 (Genérico)'
+      case 's3_supabase': return 'S3 (Supabase)'
+    }
+  }
+
+  const cycleProvider = () => {
+    const order: AvailableProviders[] = ['0x0', 'googledrive', 's3_generic', 's3_supabase']
+    const idx = order.indexOf(selectedService)
+    const next = order[(idx + 1) % order.length]
+    setSelectedService(next)
+  }
+
   return (
     <div className="w-full h-full bg-background backdrop-blur-md rounded-lg shadow-2xl border border-border">
       {/* Header */}
@@ -356,29 +460,41 @@ function App() {
         </div>
       </div>
 
-      {/* Service Selection */}
-      <div className="p-4 border-b border-border">
-        <div className="flex gap-2">
-          <Button
-            variant={selectedService === '0x0' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setSelectedService('0x0')}
-            className="flex-1"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            0x0.st
-          </Button>
-          <Button
-            variant={selectedService === 'googledrive' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setSelectedService('googledrive')}
-            className="flex-1"
-            disabled={!googleCredentials}
-          >
-            <Cloud className="w-4 h-4 mr-2" />
-            Google Drive
-          </Button>
-        </div>
+      {/* Service Selection simplificado */}
+      <div className="p-4 border-b border-border flex gap-2">
+        <Button
+          variant="default"
+          size="sm"
+          className="flex-1"
+          onClick={() => {
+            if (files.length === 0) {
+              window.electronAPI?.showFileDialog()
+            } else {
+              // faz upload do primeiro pendente
+              const idx = files.findIndex(f => f.state === 'idle')
+              if (idx >= 0) uploadFile(idx)
+            }
+          }}
+        >
+          <Upload className="w-4 h-4 mr-2" />
+          Upload ({providerLabel(selectedService)})
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="px-3" title="Selecionar provider">
+              {providerLabel(selectedService)}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuLabel>Enviar com</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => setSelectedService('0x0')}>0x0.st</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSelectedService('googledrive')} disabled={!googleCredentials}>Google Drive</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setSelectedService('s3_generic')}>S3 (Genérico)</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSelectedService('s3_supabase')}>S3 (Supabase)</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* Drop Zone */}
@@ -429,7 +545,7 @@ function App() {
             Drop files here
           </h3>
           <p className="text-muted-foreground text-sm">
-            Drag and drop your files to upload them to {selectedService === '0x0' ? '0x0.st' : 'Google Drive'}
+            Drag and drop your files to upload them to {providerLabel(selectedService)}
           </p>
           <p className="text-muted-foreground text-xs mt-2">
             or click to select files
@@ -439,7 +555,7 @@ function App() {
 
       {/* File List */}
       {files.length > 0 && (
-        <div className="p-4 space-y-3 max-h-64 overflow-y-auto">
+        <div className="p-4 space-y-3 overflow-y-auto" style={{ maxHeight: 'calc(100% - 160px)' }}>
           {files.map((file, index) => (
             <div
               key={index}
@@ -543,7 +659,7 @@ function App() {
             </div>
             
             <div className="space-y-6">
-              {/* Auto Start Section */}
+              {/* Sistema & Atualizações & AutoCopy - permanece */}
               <div>
                 <h3 className="text-md font-medium text-foreground mb-3">Sistema</h3>
                 <div className="flex items-center justify-between">
@@ -672,7 +788,56 @@ function App() {
                 </div>
               </div>
 
-              {/* Google Drive Section */}
+              {/* S3 Genérico */}
+              <div>
+                <h3 className="text-md font-medium text-foreground mb-3 flex items-center gap-2"><ServerCog className="w-4 h-4" /> S3 Genérico</h3>
+                <div className="grid grid-cols-1 gap-3">
+                  <input placeholder="Endpoint (https://...)" value={s3Endpoint} onChange={e=>setS3Endpoint(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Region (ex: us-east-1)" value={s3Region} onChange={e=>setS3Region(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Access Key ID" value={s3AccessKeyId} onChange={e=>setS3AccessKeyId(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Secret Access Key" type="password" value={s3SecretAccessKey} onChange={e=>setS3SecretAccessKey(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Bucket" value={s3Bucket} onChange={e=>setS3Bucket(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Public URL Base (opcional)" value={s3PublicUrlBase} onChange={e=>setS3PublicUrlBase(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm">forcePathStyle</span>
+                    <button onClick={()=>setS3ForcePathStyle(v=>!v)} className={cn("relative inline-flex h-6 w-11 items-center rounded-full", s3ForcePathStyle?"bg-primary":"bg-input")}>
+                      <span className={cn("inline-block h-4 w-4 transform rounded-full bg-background transition-transform", s3ForcePathStyle?"translate-x-6":"translate-x-1")} />
+                    </button>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={async()=>{
+                      const res = await window.electronAPI?.testS3GenericConnection()
+                      if (res?.ok) alert('Conexão OK!')
+                      else alert(`Falha: ${res?.error || 'erro desconhecido'}`)
+                    }}>Testar conexão</Button>
+                    <Button size="sm" onClick={saveS3Generic}>Salvar S3 Genérico</Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Supabase S3 */}
+              <div>
+                <h3 className="text-md font-medium text-foreground mb-3 flex items-center gap-2"><Cloud className="w-4 h-4" /> Supabase S3</h3>
+                <div className="grid grid-cols-1 gap-3">
+                  <input placeholder="Project Ref (ex: abcdefgh)" value={sbProjectId} onChange={e=>setSbProjectId(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Region" value={sbRegion} onChange={e=>setSbRegion(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Access Key ID" value={sbAccessKeyId} onChange={e=>setSbAccessKeyId(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Secret Access Key" type="password" value={sbSecretAccessKey} onChange={e=>setSbSecretAccessKey(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Bucket" value={sbBucket} onChange={e=>setSbBucket(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <input placeholder="Public URL Base (opcional)" value={sbPublicUrlBase} onChange={e=>setSbPublicUrlBase(e.target.value)} className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground" />
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={async()=>{
+                      const res = await window.electronAPI?.testS3SupabaseConnection()
+                      if (res?.ok) alert('Conexão OK!')
+                      else alert(`Falha: ${res?.error || 'erro desconhecido'}`)
+                    }}>Testar conexão</Button>
+                    <Button size="sm" onClick={saveS3Supabase}>Salvar Supabase</Button>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground mt-2">Dica: torne o bucket público ou forneça uma Public URL Base para links acessíveis.</p>
+              </div>
+
+              {/* Google Drive Section permanece, mas movida abaixo */}
               <div>
                 <h3 className="text-md font-medium text-foreground mb-3">Google Drive</h3>
                 <div>
@@ -699,8 +864,11 @@ function App() {
                   value={clientSecret}
                   onChange={(e) => setClientSecret(e.target.value)}
                   placeholder="Enter your Google Client Secret"
-                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="w-full px-3 py-2 bg-background border border-input rounded-md text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focusVisible:ring-offset-2"
                 />
+              </div>
+              <div className="flex justify-end mt-2">
+                <Button size="sm" onClick={saveCredentials} disabled={!clientId.trim() || !clientSecret.trim()}>Salvar Google</Button>
               </div>
               
                 <div className="text-xs text-muted-foreground">
@@ -720,13 +888,7 @@ function App() {
                   variant="outline"
                   onClick={() => setShowSettings(false)}
                 >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={saveCredentials}
-                  disabled={!clientId.trim() || !clientSecret.trim()}
-                >
-                  Save
+                  Fechar
                 </Button>
               </div>
             </div>

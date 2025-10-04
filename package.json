@@ -1,6 +1,6 @@
 {
   "name": "fastdrop",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "main": "dist/main/main.js",
   "homepage": "./",
   "scripts": {
@@ -13,14 +13,23 @@
     "build:preload": "tsc --project tsconfig.preload.json",
     "postinstall": "npm run build:preload",
     "electron": "electron dist/main/main.js",
-    "package": "npm run build && electron-builder",
-    "package:mac": "npm run build && electron-builder --mac",
-    "release": "npm run build && electron-builder --publish=always",
-    "release:mac": "npm run build && electron-builder --mac --publish=always"
+    "generate-icons": "node scripts/generate-icons.js",
+    "package": "npm run generate-icons && npm run build && electron-builder",
+    "package:mac": "npm run generate-icons && npm run build && electron-builder --mac",
+    "release": "npm run generate-icons && npm run build && electron-builder --publish=always",
+    "release:mac": "npm run generate-icons && npm run build && electron-builder --mac --publish=always"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "electron",
+    "vite",
+    "react",
+    "tailwindcss",
+    "file-upload",
+    "macos",
+    "menu-bar"
+  ],
+  "author": "korefs",
+  "license": "MIT",
   "description": "Fast file upload utility for macOS menu bar",
   "devDependencies": {
     "@electron-forge/cli": "^7.8.3",
@@ -55,7 +64,9 @@
     "node-fetch": "^3.3.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "tailwind-merge": "^3.3.1"
+    "tailwind-merge": "^3.3.1",
+    "@aws-sdk/client-s3": "^3.621.0",
+    "@radix-ui/react-dropdown-menu": "^2.1.6"
   },
   "build": {
     "appId": "com.fastdrop.app",
@@ -68,12 +79,21 @@
       "node_modules/**/*"
     ],
     "mac": {
+      "icon": "build/icons/icon.icns",
       "category": "public.app-category.utilities", 
       "target": "dmg",
       "type": "development",
       "identity": null,
       "gatekeeperAssess": false,
       "entitlements": false
+    },
+    "win": {
+      "icon": "build/icons/icon.ico",
+      "target": "nsis"
+    },
+    "linux": {
+      "icon": "build/icons/",
+      "target": "AppImage"
     }
   }
 }
