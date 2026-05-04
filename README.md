@@ -1,6 +1,6 @@
 # FastDrop
 
-A beautiful macOS menu bar app for quick file uploads to 0x0.st and Google Drive.
+A macOS menu bar app for quick file uploads built with Tauri, React, and TypeScript.
 
 ## Demo
 
@@ -8,12 +8,15 @@ A beautiful macOS menu bar app for quick file uploads to 0x0.st and Google Drive
 
 ## Features
 
-- 📁 Lives in your macOS menu bar
-- 🎯 Drag & drop files directly to the menu bar icon
-- 🚀 Upload to 0x0.st (anonymous file hosting)
-- ☁️ Upload to Google Drive (with authentication)
-- 💫 Beautiful, modern UI with shadcn/ui components
-- ⚡ Built with Electron, React, and TypeScript
+- Lives in your macOS menu bar
+- Tray window with drag-and-drop upload flow
+- Upload to `0x0.st`
+- Upload to Google Drive with OAuth connection
+- Upload to generic S3-compatible storage
+- Upload to Supabase Storage via S3 API
+- Auto-start on login
+- Native desktop notifications
+- Same React/Tailwind frontend, now wrapped by Tauri
 
 ## Development
 
@@ -24,10 +27,9 @@ A beautiful macOS menu bar app for quick file uploads to 0x0.st and Google Drive
 npm install
 ```
 
-2. For Google Drive integration (optional), set environment variables:
+2. Ensure the Rust toolchain is installed:
 ```bash
-export GOOGLE_CLIENT_ID="your-google-client-id"
-export GOOGLE_CLIENT_SECRET="your-google-client-secret"
+rustup show
 ```
 
 ### Running the app
@@ -36,13 +38,15 @@ export GOOGLE_CLIENT_SECRET="your-google-client-secret"
 npm run dev
 ```
 
-This will start both the Vite dev server and Electron app.
+This starts the Vite dev server and the Tauri shell.
 
 ### Building
 
 ```bash
 npm run build
 ```
+
+This runs a production Tauri build without bundling/signing.
 
 ### Packaging for macOS
 
@@ -53,17 +57,17 @@ npm run package:mac
 ## How to Use
 
 1. Launch the app - it will appear in your menu bar
-2. Click the menu bar icon or drag files to it
-3. Choose your upload service (0x0.st or Google Drive)
-4. Drop files or click to select files
-5. Files will upload and provide shareable URLs
-6. Click "Copy URL" to copy the link to your clipboard
+2. Click the menu bar icon
+3. Drag files into the window or click to select them
+4. Choose your upload service
+5. For Google Drive, save your OAuth client credentials and click `Conectar Google Drive` once
+6. Upload and copy the generated URL
 
 ## Architecture
 
-- **Main Process** (`src/main.ts`): Handles menu bar, file system, and uploads
-- **Renderer Process** (`src/App.tsx`): React UI with drag-and-drop interface
-- **Preload Script** (`src/preload.ts`): Secure bridge between main and renderer
+- **Tauri backend** (`src-tauri/src/lib.rs`): tray, window lifecycle, config persistence, Google OAuth/upload
+- **Renderer** (`src/App.tsx`): React UI
+- **Desktop bridge** (`src/lib/desktop.ts`): Tauri JS API bindings plus S3 uploads in the frontend bridge
 - **Styling**: TailwindCSS with shadcn/ui components
 
 ## Upload Services
@@ -74,9 +78,10 @@ npm run package:mac
 - Files are automatically deleted after a period of inactivity
 
 ### Google Drive
-- Requires Google OAuth setup
-- Files are uploaded to your Google Drive
-- Publicly shareable links are generated
+- Requires a Google OAuth desktop/web client
+- Save the Client ID and Client Secret in settings
+- Use `Conectar Google Drive` to complete the OAuth flow in the browser
+- Publicly shareable links are generated after upload
 
 ## License
 

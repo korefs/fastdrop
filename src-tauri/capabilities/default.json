@@ -1,0 +1,12 @@
+{
+  "identifier": "default",
+  "description": "Capability set for the FastDrop main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-hide",
+    "autostart:default",
+    "dialog:default",
+    "notification:default"
+  ]
+}

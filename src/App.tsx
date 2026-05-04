@@ -24,6 +24,8 @@ declare global {
       onFilesSelected: (callback: (files: string[]) => void) => void
       saveGoogleCredentials: (clientId: string, clientSecret: string) => Promise<void>
       getGoogleCredentials: () => Promise<{clientId: string, clientSecret: string} | null>
+      connectGoogleDrive: () => Promise<boolean>
+      getGoogleAuthStatus: () => Promise<{ connected: boolean }>
       saveS3GenericConfig: (cfg: any) => Promise<boolean>
       getS3GenericConfig: () => Promise<any>
       saveS3SupabaseConfig: (cfg: any) => Promise<boolean>
@@ -61,12 +63,29 @@ interface FileUpload {
   error?: string
 }
 
+const getErrorMessage = (error: unknown) => {
+  if (error instanceof Error) {
+    return error.message
+  }
+
+  if (typeof error === 'string') {
+    return error
+  }
+
+  if (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message
+  }
+
+  return 'Upload failed'
+}
+
 function App() {
   const [isDragOver, setIsDragOver] = useState(false)
   const [files, setFiles] = useState<FileUpload[]>([])
   const [selectedService, setSelectedService] = useState<AvailableProviders>('0x0')
   const [showSettings, setShowSettings] = useState(false)
   const [googleCredentials, setGoogleCredentials] = useState<{clientId: string, clientSecret: string} | null>(null)
+  const [googleDriveConnected, setGoogleDriveConnected] = useState(false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
 
@@ -88,13 +107,8 @@ function App() {
   const [sbPublicUrlBase, setSbPublicUrlBase] = useState('')
 
   const [autoStart, setAutoStartState] = useState(false)
-  const [updateAvailable, setUpdateAvailable] = useState(false)
-  const [updateDownloaded, setUpdateDownloaded] = useState(false)
-  const [downloadProgress, setDownloadProgress] = useState(0)
   const [currentVersion, setCurrentVersion] = useState('')
-  const [newVersion, setNewVersion] = useState('')
   const [autoCopy, setAutoCopyState] = useState(false)
-  const [updateError, setUpdateError] = useState('')
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [fileToDelete, setFileToDelete] = useState<number | null>(null)
   const [copiedFiles, setCopiedFiles] = useState<Set<number>>(new Set())
@@ -132,6 +146,10 @@ function App() {
         }
       })
 
+      window.electronAPI.getGoogleAuthStatus().then((status) => {
+        setGoogleDriveConnected(status.connected)
+      })
+
       // Load S3 configs
       window.electronAPI.getS3GenericConfig().then((cfg) => {
         if (cfg) {
@@ -165,27 +183,6 @@ function App() {
         setCurrentVersion(version)
       })
 
-      // Setup update listeners
-      window.electronAPI.onUpdateAvailable((info) => {
-        setUpdateAvailable(true)
-        setNewVersion(info.version)
-      })
-
-      window.electronAPI.onDownloadProgress((progress) => {
-        setDownloadProgress(Math.round(progress.percent))
-      })
-
-      window.electronAPI.onUpdateDownloaded(() => {
-        setUpdateDownloaded(true)
-      })
-
-      window.electronAPI.onUpdateError((error) => {
-        console.error('Update error:', error)
-        setUpdateError(error)
-        setUpdateAvailable(false)
-        setUpdateDownloaded(false)
-      })
-
       // Load auto-copy setting
       window.electronAPI.getAutoCopy().then((enabled) => {
         setAutoCopyState(enabled)
@@ -202,6 +199,12 @@ function App() {
     // Persistir provider selecionado
     window.electronAPI?.setSelectedProvider(selectedService)
   }, [selectedService])
+
+  useEffect(() => {
+    if (!googleDriveConnected && selectedService === 'googledrive') {
+      setSelectedService('0x0')
+    }
+  }, [googleDriveConnected, selectedService])
 
   const addFile = (filePath: string) => {
     const fileName = filePath.split('/').pop() || filePath
@@ -275,13 +278,14 @@ function App() {
         )
       }
     } catch (error) {
+      console.error('Upload failed:', error)
       clearInterval(progressInterval)
       const errorFiles = files.map((f, i) => 
         i === fileIndex ? { 
           ...f, 
           state: 'error' as UploadState, 
           progress: 0, 
-          error: error instanceof Error ? error.message : 'Upload failed' 
+          error: getErrorMessage(error)
         } : f
       )
       setFiles(errorFiles)
@@ -325,10 +329,22 @@ function App() {
       try {
         await window.electronAPI.saveGoogleCredentials(clientId.trim(), clientSecret.trim())
         setGoogleCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim() })
-        setShowSettings(false)
+        setGoogleDriveConnected(false)
       } catch (error) {
         console.error('Failed to save credentials:', error)
       }
+    }
+  }
+
+  const connectGoogleDrive = async () => {
+    if (!window.electronAPI) return
+
+    try {
+      const connected = await window.electronAPI.connectGoogleDrive()
+      setGoogleDriveConnected(connected)
+    } catch (error) {
+      console.error('Failed to connect Google Drive:', error)
+      alert(error instanceof Error ? error.message : 'Falha ao conectar com o Google Drive')
     }
   }
 
@@ -345,22 +361,6 @@ function App() {
       } catch (error) {
         console.error('Failed to toggle auto-start:', error)
       }
-    }
-  }
-
-  const checkForUpdates = async () => {
-    if (window.electronAPI) {
-      try {
-        await window.electronAPI.checkForUpdates()
-      } catch (error) {
-        console.error('Failed to check for updates:', error)
-      }
-    }
-  }
-
-  const installUpdate = () => {
-    if (window.electronAPI) {
-      window.electronAPI.installUpdate()
     }
   }
 
@@ -412,7 +412,9 @@ function App() {
   }
 
   const cycleProvider = () => {
-    const order: AvailableProviders[] = ['0x0', 'googledrive', 's3_generic', 's3_supabase']
+    const order: AvailableProviders[] = googleDriveConnected
+      ? ['0x0', 'googledrive', 's3_generic', 's3_supabase']
+      : ['0x0', 's3_generic', 's3_supabase']
     const idx = order.indexOf(selectedService)
     const next = order[(idx + 1) % order.length]
     setSelectedService(next)
@@ -489,7 +491,7 @@ function App() {
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuLabel>Enviar com</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => setSelectedService('0x0')}>0x0.st</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setSelectedService('googledrive')} disabled={!googleCredentials}>Google Drive</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSelectedService('googledrive')} disabled={!googleCredentials || !googleDriveConnected}>Google Drive</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setSelectedService('s3_generic')}>S3 (Genérico)</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setSelectedService('s3_supabase')}>S3 (Supabase)</DropdownMenuItem>
@@ -528,9 +530,10 @@ function App() {
             
             const droppedFiles = Array.from(e.dataTransfer.files)
             droppedFiles.forEach(file => {
-              // Use the path property if available (Electron), otherwise use name
-              const filePath = (file as any).path || file.name
-              addFile(filePath)
+              const filePath = (file as any).path
+              if (filePath) {
+                addFile(filePath)
+              }
             })
           }}
           onClick={() => {
@@ -718,73 +721,13 @@ function App() {
               {/* Updates Section */}
               <div>
                 <h3 className="text-md font-medium text-foreground mb-3">Atualizações</h3>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        Versão Atual: {currentVersion}
-                      </p>
-                      {updateAvailable && (
-                        <p className="text-sm text-green-500">
-                          Nova versão disponível: {newVersion}
-                        </p>
-                      )}
-                    </div>
-                    <Button
-                      onClick={checkForUpdates}
-                      size="sm"
-                      variant="outline"
-                      className="text-xs px-3 py-1"
-                    >
-                      Verificar
-                    </Button>
-                  </div>
-                  
-                  {updateAvailable && !updateDownloaded && (
-                    <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">
-                        Fazendo download da atualização...
-                      </p>
-                      <Progress value={downloadProgress} className="h-2" />
-                      <p className="text-xs text-muted-foreground">
-                        {downloadProgress}% concluído
-                      </p>
-                    </div>
-                  )}
-                  
-                  {updateDownloaded && (
-                    <div className="space-y-2">
-                      <p className="text-sm text-green-500">
-                        Atualização baixada! Reinicie para aplicar.
-                      </p>
-                      <Button
-                        onClick={installUpdate}
-                        size="sm"
-                        className="text-xs px-3 py-1"
-                      >
-                        Reiniciar e Atualizar
-                      </Button>
-                    </div>
-                  )}
-                  
-                  {updateError && (
-                    <div className="space-y-2">
-                      <p className="text-sm text-destructive">
-                        Erro ao verificar updates: {updateError}
-                      </p>
-                      <Button
-                        onClick={() => {
-                          setUpdateError('')
-                          checkForUpdates()
-                        }}
-                        size="sm"
-                        variant="outline"
-                        className="text-xs px-3 py-1"
-                      >
-                        Tentar Novamente
-                      </Button>
-                    </div>
-                  )}
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-foreground">
+                    Versão Atual: {currentVersion}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    O auto-update foi removido desta fase da migração para Tauri e volta depois com assinatura e pipeline próprios.
+                  </p>
                 </div>
               </div>
 
@@ -869,6 +812,19 @@ function App() {
               </div>
               <div className="flex justify-end mt-2">
                 <Button size="sm" onClick={saveCredentials} disabled={!clientId.trim() || !clientSecret.trim()}>Salvar Google</Button>
+              </div>
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Status: {googleDriveConnected ? 'Conectado' : 'Não conectado'}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={connectGoogleDrive}
+                  disabled={!clientId.trim() || !clientSecret.trim()}
+                >
+                  {googleDriveConnected ? 'Reconectar Google Drive' : 'Conectar Google Drive'}
+                </Button>
               </div>
               
                 <div className="text-xs text-muted-foreground">
