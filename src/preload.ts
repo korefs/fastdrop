@@ -1,83 +1,48 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { AvailableProviders } from './interfaces/types'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { AppConfig, AvailableProviders, GoogleCredentials, S3GenericConfig, S3SupabaseConfig } from './interfaces/types'
+import type { Transfer } from './lib/transfers'
 
-const electronAPI = {
-  uploadFile: (filePath: string, service: AvailableProviders) =>
-    ipcRenderer.invoke('upload-file', filePath, service),
-  
-  hideWindow: () => ipcRenderer.invoke('hide-window'),
-  
-  showFileDialog: () => ipcRenderer.invoke('show-file-dialog'),
-  
-  onFileSelected: (callback: (filePath: string) => void) =>
-    ipcRenderer.on('file-selected', (_, filePath) => callback(filePath)),
-  
-  onFilesDropped: (callback: (files: string[]) => void) =>
-    ipcRenderer.on('files-dropped', (_, files) => callback(files)),
-    
-  onFilesSelected: (callback: (files: string[]) => void) =>
-    ipcRenderer.on('files-selected', (_, files) => callback(files)),
-    
-  saveGoogleCredentials: (clientId: string, clientSecret: string) =>
-    ipcRenderer.invoke('save-google-credentials', clientId, clientSecret),
-    
-  getGoogleCredentials: () =>
-    ipcRenderer.invoke('get-google-credentials'),
-  
-  // S3 configs
-  saveS3GenericConfig: (cfg: any) => ipcRenderer.invoke('save-s3-generic-config', cfg),
-  getS3GenericConfig: () => ipcRenderer.invoke('get-s3-generic-config'),
-  saveS3SupabaseConfig: (cfg: any) => ipcRenderer.invoke('save-s3-supabase-config', cfg),
-  getS3SupabaseConfig: () => ipcRenderer.invoke('get-s3-supabase-config'),
-  // Test connection
-  testS3GenericConnection: () => ipcRenderer.invoke('test-s3-generic-connection'),
-  testS3SupabaseConnection: () => ipcRenderer.invoke('test-s3-supabase-connection'),
-  
-  // Provider selecionado
-  setSelectedProvider: (provider: AvailableProviders) => ipcRenderer.invoke('set-selected-provider', provider),
-  getSelectedProvider: () => ipcRenderer.invoke('get-selected-provider'),
-    
-  setAutoStart: (enabled: boolean) =>
-    ipcRenderer.invoke('set-auto-start', enabled),
-    
-  getAutoStart: () =>
-    ipcRenderer.invoke('get-auto-start'),
-    
-  checkForUpdates: () =>
-    ipcRenderer.invoke('check-for-updates'),
-    
-  installUpdate: () =>
-    ipcRenderer.invoke('install-update'),
-    
-  getVersion: () =>
-    ipcRenderer.invoke('get-version'),
-    
-  onUpdateAvailable: (callback: (info: any) => void) =>
-    ipcRenderer.on('update-available', (_, info) => callback(info)),
-    
-  onDownloadProgress: (callback: (progress: any) => void) =>
-    ipcRenderer.on('download-progress', (_, progress) => callback(progress)),
-    
-  onUpdateDownloaded: (callback: (info: any) => void) =>
-    ipcRenderer.on('update-downloaded', (_, info) => callback(info)),
-    
-  onUpdateError: (callback: (error: string) => void) =>
-    ipcRenderer.on('update-error', (_, error) => callback(error)),
-    
-  setAutoCopy: (enabled: boolean) =>
-    ipcRenderer.invoke('set-auto-copy', enabled),
-    
-  getAutoCopy: () =>
-    ipcRenderer.invoke('get-auto-copy'),
-    
-  showNotification: (title: string, body: string, url?: string) =>
-    ipcRenderer.invoke('show-notification', title, body, url),
-    
-  saveUploadHistory: (files: any[]) =>
-    ipcRenderer.invoke('save-upload-history', files),
-    
-  getUploadHistory: () =>
-    ipcRenderer.invoke('get-upload-history'),
+export interface SettingsData {
+  fallback: AvailableProviders | null
+  autoCopy: boolean
+  autoStart: boolean
+  version: string
+  drive: boolean
+  hasCredentials: boolean
+  s3Generic?: S3GenericConfig
+  s3Supabase?: S3SupabaseConfig
 }
 
-contextBridge.exposeInMainWorld('electronAPI', electronAPI)
+const api = {
+  hide: () => ipcRenderer.invoke('hide'),
+  quit: () => ipcRenderer.invoke('quit'),
+  select: (): Promise<string[]> => ipcRenderer.invoke('select'),
+  filePath: (file: File) => webUtils.getPathForFile(file),
+  onDrop: (callback: (files: string[]) => void) => {
+    const handler = (_: unknown, files: string[]) => callback(files)
+    ipcRenderer.on('files-dropped', handler)
+    return () => { ipcRenderer.off('files-dropped', handler) }
+  },
+  onUpdate: (callback: (text: string, ready: boolean) => void) => {
+    const handler = (_: unknown, text: string, ready: boolean) => callback(text, ready)
+    ipcRenderer.on('update', handler)
+    return () => { ipcRenderer.off('update', handler) }
+  },
+  update: (install: boolean): Promise<string | undefined> => ipcRenderer.invoke('update', install),
+  copy: (text: string) => ipcRenderer.invoke('copy', text),
+  notify: (body: string) => ipcRenderer.invoke('notify', body),
+  settings: (): Promise<SettingsData> => ipcRenderer.invoke('settings'),
+  preferences: (patch: Pick<AppConfig, 'autoStart' | 'autoCopy' | 'fallback'>) => ipcRenderer.invoke('preferences', patch),
+  drive: (credentials: GoogleCredentials | null) => ipcRenderer.invoke('drive', credentials),
+  s3: (config: S3GenericConfig | S3SupabaseConfig, test: boolean) => ipcRenderer.invoke('s3', config, test),
+  history: (): Promise<Transfer[]> => ipcRenderer.invoke('history'),
+  saveHistory: (files: Transfer[]) => ipcRenderer.invoke('save-history', files),
+  fileInfo: (path: string): Promise<{ size: number, modified: number }> => ipcRenderer.invoke('file-info', path),
+  slice: (path: string, offset: number, length: number, modified: number): Promise<Uint8Array> => ipcRenderer.invoke('slice', path, offset, length, modified),
+  upload: (path: string, provider: AvailableProviders): Promise<string> => ipcRenderer.invoke('upload', path, provider)
+}
+
+contextBridge.exposeInMainWorld('electronAPI', api)
+declare global {
+  interface Window { electronAPI: typeof api }
+}
