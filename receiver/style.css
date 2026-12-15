@@ -1,0 +1,23 @@
+:root { color-scheme: dark; font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #f1f5f4; background: #101416; --mint: #84e8c1; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 32px 20px; }
+#root { width: min(100%, 430px); min-width: 0; }
+main { text-align: center; }
+.brand { display: inline-flex; gap: 9px; align-items: center; font-size: 21px; letter-spacing: -.04em; }
+.brand svg { color: var(--mint); }
+section { margin: 32px auto 20px; border-block: 1px solid #30383b; padding: 48px 10px 32px; }
+.signal { margin: 8px auto 40px; display: grid; place-items: center; border-radius: 50%; width: 72px; height: 72px; background: #203c34; color: var(--mint); outline: 1px solid #2c443d; outline-offset: 10px; box-shadow: 0 0 0 22px #151f1d; }
+.signal svg { width: 34px; height: 34px; stroke-width: 1.65; }
+@media (prefers-reduced-motion: no-preference) { .active { animation: pulse 1.5s ease-out infinite alternate; } }
+@keyframes pulse { to { outline-offset: 22px; background: #264f41; } }
+h1 { margin: 0 0 10px; font-size: clamp(26px, 6vw, 32px); line-height: 1.2; letter-spacing: -.035em; }
+section strong { overflow-wrap: anywhere; color: var(--mint); font-weight: 500; }
+p { color: #b6c1c1; margin: 16px auto 26px; max-width: 36ch; font-variant-numeric: tabular-nums; }
+progress { display: block; width: 100%; margin-top: 20px; accent-color: var(--mint); }
+button, a { cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 10px; background: var(--mint); color: #10251d; width: 100%; border: 0; border-radius: 12px; font: inherit; font-weight: 650; padding: 14px; text-decoration: none; transition: filter .16s; }
+.cancel { background: #293233; color: white; }
+button svg, a svg { width: 21px; }
+button:hover, a:hover { filter: brightness(1.09); }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; }
+footer { display: flex; text-align: left; gap: 10px; font-size: 13px; color: #9fadae; padding-inline: 10px; }
+footer svg { flex: none; margin-top: 2px; }

@@ -31,5 +31,6 @@ export interface AppConfig {
   uploadHistory?: any[]
   s3Generic?: S3GenericConfig
   s3Supabase?: S3SupabaseConfig
-  selectedProvider?: AvailableProviders
+  driveAccount?: string | null
+  fallback?: AvailableProviders | null
 }
