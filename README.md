@@ -1,31 +1,115 @@
-# FastDrop
+<h1 align="center">FastDrop</h1>
 
-Utilitário de barra de menus para enviar arquivos do computador a um navegador via WebTorrent. O receptor em `https://fdrop.kore.rest/receiver` é uma aplicação estática separada. No fluxo P2P, o Cloudflare Pages serve a interface; o arquivo não é enviado ao Pages.
+<p align="center">
+  <strong>Envie um arquivo pela barra de menus. A outra pessoa só precisa de um navegador.</strong><br>
+  A transferência é direta por padrão, sem conta e sem enviar uma cópia para a nuvem.
+</p>
 
-## Compartilhar
+<p align="center">
+  <a href="#como-compartilhar">Como compartilhar</a> ·
+  <a href="#quando-usar-a-nuvem">Quando usar a nuvem</a> ·
+  <a href="#desenvolvimento">Rodar localmente</a>
+</p>
 
-1. Arraste um arquivo para o painel ou para o ícone da barra de menus (macOS), ou use **Selecionar arquivos**. Clique em **Compartilhar**. Cada arquivo gera um link independente.
-2. Copie o link e envie ao destinatário. Deixe o FastDrop em execução e não mova nem edite o arquivo. Ocultar a janela não interrompe o envio. O destinatário escolhe **Receber via P2P** e, ao terminar, **Salvar arquivo**.
-3. **Parar**, remover da lista ou sair encerra o envio local. O histórico não reabre sessões. Os bytes enviados são agregados entre os pares e não confirmam que alguém salvou o arquivo. Outros participantes podem continuar distribuindo cópias.
+![O painel do FastDrop compartilhando Fotos de férias.zip e o navegador do destinatário com a opção Receber via P2P](docs/fastdrop-p2p.png)
 
-Qualquer pessoa com o link pode baixar. A conexão pode revelar o IP aos pares e aos trackers públicos. Criptografe arquivos sensíveis antes de compartilhar. O app usa `#magnet=` para manter os dados do link fora das requisições HTTP. O receptor também aceita `?magnet=` por compatibilidade; esse formato pode aparecer nos logs do servidor. Não há servidor TURN próprio. Algumas redes bloqueiam WebRTC. O receptor precisa de espaço local para as partes e memória para montar o download; arquivos grandes podem exceder os limites do navegador. Arquivos vazios não são aceitos pelo P2P.
+## Como compartilhar
 
-## Alternativas
+1. **Escolha o arquivo.** Abra o FastDrop na barra de menus e arraste um arquivo para o painel ou clique em **Selecionar arquivos**. No macOS, você também pode soltar arquivos sobre o ícone do app.
+2. **Envie o link.** Clique em **Compartilhar** e depois em **Copiar link**. Cada arquivo tem um link próprio. Você pode ativar a cópia automática em **Configurações → Geral**.
+3. **Salve no destino.** Quem recebe abre o link completo, clica em **Receber via P2P** e, quando a transferência terminar, em **Salvar arquivo** antes de fechar a aba.
 
-Em **Configurações → Conexões**, configure um serviço e, se desejar, selecione a alternativa preferida. Clique em **Nuvem** na transferência e confirme o envio. Não há envio automático por falta de pares. Se o upload funcionar, o app interrompe o envio local e gera **outro link**. Compartilhe o novo link. Remover o item do histórico não remove a cópia remota.
+> [!IMPORTANT]
+> **Mantenha o FastDrop aberto até a outra pessoa terminar.** Você pode ocultar o painel, mas não mova nem edite o arquivo durante o envio. O app lê os dados do original conforme o navegador os solicita.
 
-- **Google Drive:** ative a API Drive no Google Cloud, configure a tela de consentimento, crie credenciais OAuth do tipo **Aplicativo para computador** e conecte pelo navegador. Use os campos do app ou `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. O acesso `drive.file` permite gerenciar arquivos criados pelo FastDrop. A conta autorizada é protegida pelo cofre do sistema. O upload cria permissão de leitura para qualquer pessoa com o link. Se a organização bloquear a permissão, a cópia poderá ficar privada no Drive.
-- **S3 compatível e Supabase:** informe região, bucket e chaves restritas ao bucket. Use endpoint HTTPS ou referência do projeto. Informe a URL base se o endereço público for diferente. Use bucket público e, no S3 genérico, suporte a `public-read`. Testar pode gravar e excluir um pequeno objeto de teste. As chaves S3 ficam na configuração local `~/.fastdrop/config.json`.
-- **0x0.st:** provedor gratuito, sem conta. Evite arquivos extremamente privados. Consulte limites, disponibilidade e retenção do serviço antes de usar.
+### Se a transferência não começar
+
+| O que aparece | O que fazer |
+| --- | --- |
+| **Você precisa de um link** | Use **Copiar link** de novo e envie o endereço inteiro, incluindo `#magnet=…`. Abrir apenas [fdrop.kore.rest/receiver](https://fdrop.kore.rest/receiver) não identifica nenhum arquivo. |
+| **Sem pares** | Confirme que o destinatário clicou em **Receber via P2P**. O aviso aparece após 30 segundos sem conexão e não significa que o envio falhou. |
+| **Conexão interrompida** | Após um minuto sem progresso, o receptor oferece **Tentar novamente**. Confira se o remetente continua online. Algumas redes bloqueiam WebRTC. |
+
+O P2P não aceita arquivos vazios. Para arquivos grandes, o navegador precisa de espaço local para as partes recebidas e de memória para montar o download.
+
+## Quando usar a nuvem
+
+Se você precisa desligar o computador antes que a outra pessoa baixe o arquivo, ou se a rede impede a conexão direta, clique em **Nuvem** na transferência, escolha um provedor e confirme em **Enviar cópia**.
+
+- **Se o envio der certo**, o FastDrop interrompe o P2P local, inclusive downloads em andamento. **Envie o novo link** ao destinatário. O anterior não redireciona para a nuvem.
+- **Se o envio falhar**, a sessão P2P que estava ativa continua disponível.
+
+Em **Configurações → Conexões**, você pode escolher uma **Alternativa** preferida. Isso só pré-seleciona o serviço. O FastDrop sempre pede sua confirmação antes do upload.
+
+<details>
+<summary><strong>Google Drive</strong> · conectar uma conta</summary>
+
+1. No Google Cloud, ative a API do Google Drive, configure a tela de consentimento e crie um cliente OAuth do tipo **Aplicativo para computador**.
+2. Em **Conexões → Google Drive**, informe **Client ID** e **Client secret** ou defina `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no ambiente do app.
+3. Clique em **Conectar Google Drive** e autorize no navegador.
+
+O FastDrop usa o escopo `drive.file` e protege a autorização com o cofre do sistema. O app pede acesso de leitura para qualquer pessoa com o link. Se a organização bloquear essa permissão, a cópia poderá ficar privada no Drive.
+
+</details>
+
+<details>
+<summary><strong>S3 compatível e Supabase</strong> · configurar um bucket</summary>
+
+Use um bucket dedicado com leitura pública. Informe região, nome do bucket e chaves S3 com acesso restrito a ele. Para S3 compatível, informe o endpoint HTTPS e verifique o suporte a `public-read`. Para Supabase, use o identificador do projeto. Se os arquivos forem servidos por outro domínio, preencha **URL pública base**.
+
+**Testar conexão** pode gravar e excluir um pequeno objeto. Clique em **Salvar** para guardar a configuração. As chaves S3 ficam em `~/.fastdrop/config.json` sem criptografia. Não compartilhe esse arquivo.
+
+</details>
+
+<details>
+<summary><strong>0x0.st</strong> · hospedagem pública sem conta</summary>
+
+**Provedor Gratuito:** evite compartilhar arquivos extremamente privados. Consulte os [limites e a política de retenção do serviço](https://0x0.st/) antes de enviar uma cópia.
+
+</details>
+
+## Privacidade e acesso
+
+**Qualquer pessoa com o link pode baixar o arquivo.** Para conteúdo sensível, criptografe o arquivo antes de compartilhar e envie a senha por outro canal.
+
+- **Caminho do arquivo:** o Cloudflare Pages entrega a interface do receptor. No modo P2P, o WebTorrent usa trackers públicos para encontrar os participantes e transfere os dados via WebRTC. Os participantes e os trackers podem conhecer seu IP.
+- **Conteúdo do link:** o nome do arquivo e o identificador da transferência ficam depois de `#magnet=`. O navegador não envia esse trecho na requisição HTTP. Links antigos com `?magnet=` podem aparecer nos registros do servidor.
+- **Fim do envio:** **Parar**, remover o item ou sair do app encerra apenas o envio local. O histórico não reabre sessões nem apaga cópias na nuvem. Outros participantes ainda podem distribuir cópias. O total de bytes enviados soma todos os pares e não confirma que alguém salvou o arquivo.
 
 ## Desenvolvimento
 
-Node.js 24 e npm. Use `npm ci`, `npm run dev`, `npm test` e `npx tsc --noEmit`. `npm run build` compila o painel e o Electron; `npm run package:mac` gera o pacote macOS. O envio utiliza o WebRTC do Chromium e lê o arquivo por partes. A pasta `dist` é exclusiva do desktop.
+Com **Node.js 24** e **npm**, execute na raiz desta versão do projeto:
 
-## Cloudflare Pages
+```sh
+npm ci
+npm run dev
+```
 
-Execute `npm run build:receiver`. Publique **apenas** `build/receiver` em um projeto Pages com Node 24. Para Direct Upload, use `npx wrangler pages deploy build/receiver --project-name <projeto>` em uma sessão autenticada. Em **Custom domains**, associe `fdrop.kore.rest` ao projeto e confirme o CNAME apontando para o subdomínio `pages.dev` atribuído. Não basta criar o CNAME isoladamente. Confira HTTPS em `/receiver`, que usa o fallback SPA do Pages, inclusive em acesso direto. Não adicione credenciais do desktop ao build web.
+O comando inicia o Vite e o Electron. Abra o painel pelo ícone na barra de menus. Não é preciso configurar um provedor para testar o P2P.
 
-Para validar, transfira um arquivo de teste com o painel oculto, compare os bytes, interrompa o envio e verifique uma segunda tentativa. Atualize os trackers em `src/lib/share.ts`, `receiver/public/_headers` e `index.html` em conjunto.
+| Comando | Resultado |
+| --- | --- |
+| `npm test` | Verifica links, histórico, troca para a nuvem e falhas de leitura. |
+| `npx tsc --noEmit` | Verifica os tipos sem gerar arquivos. |
+| `npm run build` | Compila o app desktop em `dist/`. |
+| `npm run package:mac` | Gera o instalador `.dmg` no macOS. |
+| `npm run build:receiver` | Compila apenas o receptor web em `build/receiver/`. |
 
-Licença MIT.
+### Testar os dois lados localmente
+
+Em outro terminal, execute `npx vite receiver --port 5174`. Compartilhe um arquivo de teste no app e substitua **somente** `https://fdrop.kore.rest` por `http://localhost:5174` no link copiado. Preserve `/receiver#magnet=…`. Abra o link no mesmo computador, oculte o painel, baixe o arquivo e compare o conteúdo com o original. O teste ainda usa os trackers públicos.
+
+<details>
+<summary><strong>Publicar o receptor no Cloudflare Pages</strong></summary>
+
+O projeto Pages `fastdrop` usa o repositório GitHub, com publicação manual. O comando de build é `npm run build:receiver`, a saída é `build/receiver/` e a versão do Node é `24`. Não publique `dist/`, a pasta `build/` inteira ou credenciais do desktop.
+
+Para usar outro domínio, associe-o primeiro em **Custom domains** no Pages e confira o CNAME para o endereço `pages.dev` do projeto. Altere a origem dos links em [`src/lib/share.ts`](src/lib/share.ts) e recompile o desktop. A rota `/receiver` usa o fallback de SPA do Pages e deve abrir diretamente por HTTPS.
+
+Se trocar os trackers, atualize também as políticas de segurança do [desktop](index.html) e do [receptor](receiver/public/_headers). Verifique uma transferência real após a publicação.
+
+</details>
+
+---
+
+[FastDrop](https://github.com/korefs/fastdrop) · Licença MIT
